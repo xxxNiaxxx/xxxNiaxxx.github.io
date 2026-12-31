@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { AIPreview } from "@/components/dashboard/ai-preview";
 import { AttentionList } from "@/components/dashboard/attention-list";
+import { hasRole } from "@/lib/permissions";
 import { GettingStarted } from "@/components/dashboard/getting-started";
 import { FeedbackReplies } from "@/components/dashboard/feedback-replies";
 import { PriceSurvey } from "@/components/dashboard/price-survey";
@@ -72,7 +73,7 @@ export default async function DashboardPage() {
 
       {!answered && !organization.isDemo && <PriceSurvey />}
 
-      {!onboarding.complete && <GettingStarted steps={onboarding.steps} firstPropertyId={onboarding.firstPropertyId} />}
+      {!onboarding.complete && <GettingStarted canConnect={hasRole(ctx, "ADMIN")} steps={onboarding.steps} firstPropertyId={onboarding.firstPropertyId} />}
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-6">
         <Stat label="Ακίνητα" value={s.activeProperties} hint={`${s.properties} συνολικά`} icon={<Building2 />} />

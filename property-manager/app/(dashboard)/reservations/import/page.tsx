@@ -1,3 +1,4 @@
+import { hasRole } from "@/lib/permissions";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Building2, Plus } from "lucide-react";
@@ -37,7 +38,7 @@ export default async function ImportPage() {
               icon={<Building2 />}
               title="Πρώτα προσθέστε το κατάλυμα"
               description="Οι κρατήσεις του αρχείου μπαίνουν σε ένα κατάλυμα. Προσθέστε το (όνομα, πόλη, ΑΜΑ) και μετά ανεβάστε το αρχείο."
-              action={<PropertyFormDialog trigger={<Button><Plus /> Προσθήκη καταλύματος</Button>} />}
+              action={<PropertyFormDialog canConnect={hasRole(ctx, "ADMIN")} trigger={<Button><Plus /> Προσθήκη καταλύματος</Button>} />}
             />
           </Card>
         ) : (

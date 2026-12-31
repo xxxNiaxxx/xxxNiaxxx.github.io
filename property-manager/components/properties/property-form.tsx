@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
@@ -8,7 +9,9 @@ import { api, formValues } from "@/lib/client/api";
 import { useMutation } from "@/lib/client/use-mutation";
 import type { PropertyDTO } from "@/lib/services/serializers";
 
-export function PropertyFormDialog({ property, trigger }: { property?: PropertyDTO; trigger: React.ReactNode }) {
+export function PropertyFormDialog({ property, trigger, canConnect }: { canConnect?: boolean; property?: PropertyDTO; trigger: React.ReactNode }) {
+  const router = useRouter();
+  const [created, setCreated] = useState<PropertyDTO | null>(null);
   const [open, setOpen] = useState(false);
   const { run, pending, fieldErrors: err } = useMutation();
   const editing = Boolean(property);
@@ -18,11 +21,39 @@ export function PropertyFormDialog({ property, trigger }: { property?: PropertyD
     const v = formValues(e.currentTarget);
     await run(
       () =>
-        api(editing ? `/api/properties/${property!.id}` : "/api/properties", {
+        api<PropertyDTO>(editing ? `/api/properties/${property!.id}` : "/api/properties", {
           method: editing ? "PATCH" : "POST",
           body: v,
         }),
-      { success: editing ? "Το ακίνητο ενημερώθηκε" : "Το ακίνητο δημιουργήθηκε", onSuccess: () => setOpen(false) },
+      {
+        refresh: editing || !canConnect,
+        success: editing ? "Το ακίνητο ενημερώθηκε" : canConnect ? undefined : "Το ακίνητο δημιουργήθηκε",
+        onSuccess: (saved) => {
+          setOpen(false);
+          if (!editing && canConnect) setCreated(saved);
+        },
+      },
+    );
+  }
+
+  if (created) {
+    const close = () => {
+      setCreated(null);
+      router.refresh();
+    };
+    return (
+      <Dialog open onOpenChange={(visible) => { if (!visible) close(); }}>
+        <DialogContent title="Το κατάλυμά σας δημιουργήθηκε!" description={created.name}>
+          <p className="text-sm">Συνδέστε Airbnb ή Booking.com για αυτόματη ενημέρωση κρατήσεων. Δεν χρειάζεται να ανεβάσετε αρχείο ή να δώσετε κωδικούς.</p>
+          <DialogFooter>
+            <Button variant="ghost" onClick={close}>Αργότερα</Button>
+            <Button onClick={() => {
+              setCreated(null);
+              router.push(`/properties/${created.id}#calendars`);
+            }}>Σύνδεση ημερολογίου</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     );
   }
 
