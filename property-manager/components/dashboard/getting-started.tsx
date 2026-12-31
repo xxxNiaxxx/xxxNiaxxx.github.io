@@ -10,17 +10,15 @@ import { cn } from "@/lib/utils";
 
 const DISMISSED = "getting-started-dismissed";
 
-/**
- * First steps for a new account, in order: the property, the reservations
- * from the Booking/Airbnb export file, the platforms' calendars. Each step
- * opens once the one before it is done.
- */
+/** Calendar sync and file import are independent once a property exists. */
 export function GettingStarted({
   steps,
   firstPropertyId,
+  canConnect,
 }: {
   steps: { property: boolean; reservations: boolean; calendars: boolean };
   firstPropertyId: string | null;
+  canConnect: boolean;
 }) {
   const [dismissed, setDismissed] = useState(false);
   useEffect(() => {
@@ -30,16 +28,14 @@ export function GettingStarted({
   }, []);
   if (dismissed) return null;
 
-  const doneCount = Object.values(steps).filter(Boolean).length;
-  const current = !steps.property ? "property" : !steps.reservations ? "reservations" : "calendars";
 
   return (
     <Card className="mb-6 border-accent/40">
       <CardHeader
         title="Πρώτα βήματα"
-        description={`${doneCount} από 3 · περίπου 5 λεπτά και η εφαρμογή είναι έτοιμη`}
+        description="Μπορείτε να συνδέσετε ημερολόγιο χωρίς αρχείο κρατήσεων."
         action={
-          steps.property && steps.reservations ? (
+          steps.property && (steps.reservations || steps.calendars) ? (
             <Button
               size="sm"
               variant="ghost"
@@ -57,14 +53,33 @@ export function GettingStarted({
       />
       <CardContent>
         <ol className="grid gap-3">
-          <Step n={1} done={steps.property} active={current === "property"} icon={<Building2 />} title="Προσθέστε το κατάλυμα">
+          <Step n={1} done={steps.property} active={!steps.property} icon={<Building2 />} title="Προσθέστε το κατάλυμα">
             <p>Όνομα, πόλη και ο <strong>ΑΜΑ</strong> από το Μητρώο της ΑΑΔΕ. Χρειάζεται για τις δηλώσεις και το ΤΑΚΚ.</p>
             <div className="mt-3">
-              <PropertyFormDialog trigger={<Button size="sm"><Plus /> Προσθήκη καταλύματος</Button>} />
+              <PropertyFormDialog canConnect={canConnect} trigger={<Button size="sm"><Plus /> Προσθήκη καταλύματος</Button>} />
             </div>
           </Step>
 
-          <Step n={2} done={steps.reservations} active={current === "reservations"} icon={<FileSpreadsheet />} title="Ανεβάστε το αρχείο κρατήσεων">
+          <Step n={2} done={steps.calendars} active={steps.property && !steps.calendars} icon={<CalendarSync />} title="Συνδέστε Airbnb ή Booking.com">
+            <p>Οι νέες κρατήσεις έρχονται μόνες τους κάθε πρωί και η εφαρμογή σας προειδοποιεί για διπλές κρατήσεις.</p>
+            {canConnect ? (
+              <>
+                <p className="mt-1">
+                  Αντιγράψτε τον σύνδεσμο «Εξαγωγή ημερολογίου» (iCal) από το Airbnb ή την Booking.com και επικολλήστε τον στο κατάλυμα.{" "}
+                  <Link href="/help#airbnb-booking" className="underline">Πώς τον βρίσκω</Link>
+                </p>
+                {firstPropertyId && (
+                  <div className="mt-3">
+                    <Button size="sm" asChild><Link href={`/properties/${firstPropertyId}#calendars`}><CalendarSync /> Σύνδεση ημερολογίων</Link></Button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p>Ζητήστε από τον ιδιοκτήτη ή έναν διαχειριστή να συνδέσει το ημερολόγιο του καταλύματος.</p>
+            )}
+          </Step>
+
+          <Step n={3} done={steps.reservations} active={steps.property && !steps.reservations} icon={<FileSpreadsheet />} title="Εισαγωγή αρχείου κρατήσεων (προαιρετικά)">
             <p>Κατεβάστε το αρχείο από την πλατφόρμα και ανεβάστε το. Η εφαρμογή βρίσκει μόνη της τιμές, προμήθειες και ΤΑΚΚ.</p>
             <ul className="mt-2 grid gap-1.5">
               <li>
@@ -80,19 +95,6 @@ export function GettingStarted({
             <div className="mt-3">
               <Button size="sm" asChild><Link href="/reservations/import"><FileSpreadsheet /> Ανέβασμα αρχείου</Link></Button>
             </div>
-          </Step>
-
-          <Step n={3} done={steps.calendars} active={current === "calendars"} icon={<CalendarSync />} title="Συνδέστε τα ημερολόγια (iCal)">
-            <p>Οι νέες κρατήσεις έρχονται μόνες τους κάθε πρωί και η εφαρμογή σας προειδοποιεί για διπλές κρατήσεις.</p>
-            <p className="mt-1">
-              Αντιγράψτε τον σύνδεσμο «Εξαγωγή ημερολογίου» από τη Booking και το Airbnb και επικολλήστε τον στο κατάλυμα.{" "}
-              <Link href="/help#airbnb-booking" className="underline">Πώς τον βρίσκω</Link>
-            </p>
-            {firstPropertyId && (
-              <div className="mt-3">
-                <Button size="sm" asChild><Link href={`/properties/${firstPropertyId}#calendars`}><CalendarSync /> Σύνδεση ημερολογίων</Link></Button>
-              </div>
-            )}
           </Step>
         </ol>
       </CardContent>

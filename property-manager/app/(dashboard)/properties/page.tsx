@@ -1,3 +1,4 @@
+import { hasRole } from "@/lib/permissions";
 import { BedDouble, Building2, MapPin, Plus, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -26,7 +27,7 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
       <PageHeader
         title="Ακίνητα"
         description={<>Όλα σας τα καταλύματα με μια ματιά · <Link href="/help#polla-katalymata" className="text-accent underline-offset-4 hover:underline">Πολλά καταλύματα: τι ισχύει</Link></>}
-        actions={<PropertyFormDialog trigger={<Button><Plus /> Νέο ακίνητο</Button>} />}
+        actions={<PropertyFormDialog canConnect={hasRole(ctx, "ADMIN")} trigger={<Button><Plus /> Νέο ακίνητο</Button>} />}
       />
       <div className="mb-5 flex flex-col gap-2 sm:flex-row">
         <SearchInput placeholder="Αναζήτηση ονόματος, πόλης ή διεύθυνσης" />
@@ -39,7 +40,7 @@ export default async function PropertiesPage({ searchParams }: { searchParams: P
             icon={<Building2 />}
             title={filtered ? "Κανένα ακίνητο δεν ταιριάζει στα φίλτρα" : "Δεν υπάρχουν ακίνητα ακόμη"}
             description={filtered ? "Δοκιμάστε άλλη αναζήτηση ή κατάσταση." : "Προσθέστε το πρώτο σας ακίνητο για να δέχεστε κρατήσεις."}
-            action={!filtered && <PropertyFormDialog trigger={<Button><Plus /> Προσθήκη ακινήτου</Button>} />}
+            action={!filtered && <PropertyFormDialog canConnect={hasRole(ctx, "ADMIN")} trigger={<Button><Plus /> Προσθήκη ακινήτου</Button>} />}
           />
         </Card>
       ) : (
