@@ -3,19 +3,41 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
-/** Asks the server to read the iCal calendars when the app opens (it skips ones read in the last 30 minutes). */
 export function CalendarAutoSync() {
   const router = useRouter();
   useEffect(() => {
-    fetch("/api/calendars/sync", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { data?: { created: number; updated: number; cancelled: number } } | null) => {
-        const d = j?.data;
-        if (d && d.created + d.updated + d.cancelled > 0) router.refresh();
-      })
-      .catch(() => {});
-    // Once per page load is enough.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    let disposed = false;
+    let running = false;
+    async function sync(opening: boolean) {
+      if (running || document.visibilityState !== "visible" || !navigator.onLine) return;
+      running = true;
+      try {
+        const response = await fetch("/api/calendars/sync", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ opening }), signal: AbortSignal.timeout(65_000),
+        });
+        // Another client or the scheduled job may have updated the DB already.
+        if (response.ok && !disposed && document.visibilityState === "visible") router.refresh();
+      } catch {
+        // Retry on reconnect, next foreground event or timer.
+      } finally {
+        running = false;
+      }
+    }
+    const resume = () => void sync(true);
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) resume(); };
+    const timer = window.setInterval(() => void sync(false), 300_000);
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("online", resume);
+    window.addEventListener("pageshow", restore);
+    resume();
+    return () => {
+      disposed = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("online", resume);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [router]);
   return null;
 }

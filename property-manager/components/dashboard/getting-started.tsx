@@ -61,7 +61,7 @@ export function GettingStarted({
           </Step>
 
           <Step n={2} done={steps.calendars} active={steps.property && !steps.calendars} icon={<CalendarSync />} title="Συνδέστε Airbnb ή Booking.com">
-            <p>Οι νέες κρατήσεις έρχονται μόνες τους κάθε πρωί και η εφαρμογή σας προειδοποιεί για διπλές κρατήσεις.</p>
+            <p>Οι νέες κρατήσεις ενημερώνονται αυτόματα και η εφαρμογή σας προειδοποιεί για διπλές κρατήσεις.</p>
             {canConnect ? (
               <>
                 <p className="mt-1">

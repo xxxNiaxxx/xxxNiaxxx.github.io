@@ -71,6 +71,28 @@ describe("welcome emails", () => {
     expect(emails.find((e) => e.to === "bye@test.local")).toBeUndefined();
   });
 
+  it("links managers to an unconnected property and stops nudging after sync", async () => {
+    const owner = await user("connect@test.local", daysAgo(1.5));
+    const member = await user("member@test.local", daysAgo(1.5));
+    const org = await db.organization.create({ data: {
+      name: "Test", members: { create: [{ userId: owner.id, role: "OWNER" }, { userId: member.id, role: "MEMBER" }] },
+    } });
+    const property = await db.property.create({ data: { organizationId: org.id, name: "Studio", city: "Chania", country: "GR", basePrice: 70 } });
+    const feed = await db.calendarFeed.create({ data: {
+      organizationId: org.id, propertyId: property.id, source: "AIRBNB",
+      url: "https://example.com/private.ics", lastSyncedAt: now, lastError: "Failed",
+    } });
+    await sendWelcomeEmails(ORIGIN, now);
+    const action = (email: string) => emails.find(m => m.to === email)?.action?.url;
+    expect(action(owner.email)).toBe(`${ORIGIN}/properties/${property.id}#calendars`);
+    expect(action(member.email)).not.toContain("#calendars");
+    expect(JSON.stringify(emails)).not.toContain(feed.url);
+    emails.length = 0;
+    await db.calendarFeed.update({ where: { id: feed.id }, data: { lastError: null } });
+    await sendWelcomeEmails(ORIGIN, new Date(now.getTime() + 2 * 86_400_000));
+    expect(action(owner.email)).toBe(`${ORIGIN}/dashboard`);
+  });
+
   it("without email set up, the step is retried the next day", async () => {
     const u = await user("later@test.local", daysAgo(1.5));
     setEmailSenderForTests(null);

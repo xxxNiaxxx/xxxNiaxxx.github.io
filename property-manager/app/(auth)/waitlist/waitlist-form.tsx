@@ -146,7 +146,7 @@ export function WaitlistForm({ source, referral }: { source?: string | null; ref
 }
 
 const SHARE_URL = "https://aivrachychronia.vercel.app/waitlist?utm_source=share";
-const SHARE_TEXT = "Βρήκα μια εφαρμογή για Airbnb και Booking που συμπληρώνει μόνη της τη δήλωση στην ΑΑΔΕ και δείχνει πόσα σου μένουν καθαρά. Είναι δωρεάν μέχρι το τέλος του 2026, ρίξε μια ματιά:";
+const SHARE_TEXT = "Βρήκα μια εφαρμογή για Airbnb και Booking που συμπληρώνει μόνη της τη δήλωση στην ΑΑΔΕ και δείχνει πόσα σου μένουν καθαρά. Είναι δωρεάν μέχρι το τέλος Μαρτίου 2027, ρίξε μια ματιά:";
 
 /** After joining: send the page to another host (Viber, WhatsApp, Messenger, or the phone's share sheet). */
 function ShareWithFriend() {

@@ -1,3 +1,4 @@
+import { protectCalendarSecrets } from "@/lib/services/calendar-secrets";
 /**
  * Run on every deploy (vercel-build), after the migrations: encrypts guest
  * data still stored in the clear and fills in the email/phone hashes, so the
@@ -7,7 +8,10 @@
 import { db } from "@/lib/db";
 import { reencryptGuestData } from "@/lib/services/data-protection";
 
-reencryptGuestData()
+protectCalendarSecrets()
+  .then(({ updated, unreadable }) => console.log("Calendar secrets", { updated, unreadable }))
+  .catch(() => console.warn("Calendar encryption deferred to daily job"))
+  .then(() => reencryptGuestData())
   .then((r) => console.log(`Guest data encrypted: ${r.guests} guests, ${r.reservations} reservations`))
   .catch((e) => console.warn("Guest data encryption skipped (the daily job will retry):", e instanceof Error ? e.message : e))
   .finally(() => db.$disconnect());

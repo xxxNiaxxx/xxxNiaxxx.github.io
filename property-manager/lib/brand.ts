@@ -4,7 +4,7 @@ export const APP_TAGLINE = "Οι βραχυχρόνιες μισθώσεις σ�
 /** Public contact for privacy and account-deletion requests. */
 export const SUPPORT_EMAIL = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "";
 /** Shown to testers on the waitlist, sign-up page and emails. */
-export const FREE_UNTIL_NOTE = "Η εφαρμογή είναι διαθέσιμη δωρεάν μέχρι το τέλος του 2026.";
+export const FREE_UNTIL_NOTE = "Η εφαρμογή είναι διαθέσιμη δωρεάν μέχρι το τέλος Μαρτίου 2027.";
 /**
  * On every public page: we are not the tax authority or a platform, and the
  * host submits the declarations. Ad networks check for implied affiliation.

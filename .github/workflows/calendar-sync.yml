@@ -1,0 +1,25 @@
+name: Calendar sync
+on:
+  schedule:
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: calendar-sync-production
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main' && vars.CALENDAR_SYNC_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Trigger calendar reads only
+        env:
+          CALENDAR_SYNC_SECRET: ${{ secrets.CALENDAR_SYNC_SECRET }}
+        run: |
+          : "${CALENDAR_SYNC_SECRET:?Missing calendar sync secret}"
+          curl --silent --show-error --fail --max-time 70 --request POST \
+            --header "Authorization: Bearer $CALENDAR_SYNC_SECRET" \
+            --write-out '\n%{http_code}' \
+            https://aivrachychronia.vercel.app/api/cron/calendar-sync |
+            python3 -c 'import json,sys; body,status=sys.stdin.read().rsplit("\n",1); sys.exit(0 if status=="200" and isinstance(json.loads(body).get("feeds"),int) else 1)'

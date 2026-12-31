@@ -1,3 +1,4 @@
+import { calendarHealth } from "@/lib/services/dashboard";
 import { BedDouble, BellRing, Building2, Euro, LogIn, LogOut, Percent } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -33,20 +34,21 @@ function greeting(now: Date) {
 
 export default async function DashboardPage() {
   const { ctx, organization, user } = await getPageContext();
-  const [d, onboarding, answered, replies, newSignups, teamMessages] = await Promise.all([
+  const [d, onboarding, answered, replies, newSignups, teamMessages, health] = await Promise.all([
     getDashboard(ctx),
     getOnboarding(ctx),
     surveyAnswered(ctx.userId, PRICE_SURVEY.id),
     unseenReplies(ctx.userId),
     isPlatformAdmin(user.email) ? db.waitlistEntry.count({ where: { status: "PENDING" } }) : 0,
     unseenTeamMessages(ctx.userId),
+    hasRole(ctx, "ADMIN") ? calendarHealth(ctx) : null,
   ]);
   const s = d.summary;
   return (
     <>
       <PageHeader
         title={greeting(new Date())}
-        description={`${formatDay(d.today, { weekday: "long", day: "numeric", month: "long" })} · ${d.attention.length ? `${d.attention.length} ${d.attention.length > 1 ? "θέματα χρειάζονται" : "θέμα χρειάζεται"} την προσοχή σας` : "όλα είναι εντάξει"}`}
+        description={`${formatDay(d.today, { weekday: "long", day: "numeric", month: "long" })} · ${d.attention.length ? `${d.attention.length} ${d.attention.length > 1 ? "θέματα χρειάζονται" : "θέμα χρειάζεται"} την προσοχή σας` : health?.issues.length ? "Ελέγξτε τα ημερολόγιά σας" : "όλα είναι εντάξει"}`}
         actions={
           <>
             <Button asChild variant="outline">
@@ -58,6 +60,17 @@ export default async function DashboardPage() {
           </>
         }
       />
+
+      {health && health.total > 0 && (
+        <section className="mb-5 rounded-xl border border-border p-4 text-sm">
+          <h2 className="font-medium">Ημερολόγια · {health.total - health.issues.length} από {health.total} με επιτυχή συγχρονισμό τις τελευταίες 26 ώρες</h2>
+          {health.issues.map((issue, i) => (
+            <Link key={i} className="mt-2 block text-danger underline" href={`/properties/${issue.propertyId}`}>
+              {issue.name} · {issue.source === "AIRBNB" ? "Airbnb" : issue.source === "BOOKING_COM" ? "Booking.com" : "iCal"} · {issue.reason} →
+            </Link>
+          ))}
+        </section>
+      )}
 
       {newSignups > 0 && (
         <Link href="/admin/waitlist" className="mb-6 flex items-center gap-3 rounded-xl border border-accent/40 bg-accent-soft p-4 text-sm hover:bg-accent-soft/70">

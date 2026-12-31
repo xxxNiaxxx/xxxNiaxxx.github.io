@@ -302,3 +302,18 @@ async function taxAttention(ctx: OrgContext, now: Date): Promise<AttentionItem[]
   }
   return items;
 }
+
+export async function calendarHealth(ctx: OrgContext, now = new Date()) {
+  const feeds = await db.calendarFeed.findMany({
+    where: { organizationId: ctx.organizationId, property: { status: "ACTIVE" } },
+    select: { propertyId: true, property: { select: { name: true } }, source: true,
+      lastSyncedAt: true, lastError: true },
+    orderBy: { lastSyncedAt: { sort: "asc", nulls: "first" } },
+  });
+  const issues = feeds.flatMap(f => {
+    const reason = f.lastError ? "Αποτυχία συγχρονισμού" : !f.lastSyncedAt ? "Αναμονή πρώτου συγχρονισμού"
+      : now.getTime() - f.lastSyncedAt.getTime() >= 26 * 3600000 ? "Πάνω από 26 ώρες χωρίς ενημέρωση" : null;
+    return reason ? [{ propertyId: f.propertyId, name: f.property.name, source: f.source, reason }] : [];
+  });
+  return { total: feeds.length, issues };
+}

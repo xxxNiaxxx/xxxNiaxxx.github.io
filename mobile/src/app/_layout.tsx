@@ -1,3 +1,4 @@
+import { useCalendarRefresh } from "@/lib/calendar-refresh";
 import { Redirect, Stack, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { Loading } from "@/components/ui";
@@ -11,6 +12,7 @@ const PUBLIC = new Set(["login"]);
 
 function RootNavigator() {
   const { ready, session } = useSession();
+  useCalendarRefresh(ready ? session?.organization.id : undefined);
   const segments = useSegments();
   // Wait for the stored session so screens opened directly (deep links, reloads) call the API signed in.
   if (!ready) return <Loading />;

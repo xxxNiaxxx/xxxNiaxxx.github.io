@@ -39,10 +39,11 @@ export function getBaseUrl() {
 }
 
 /** Calls the REST API, unwraps `{ data }`, throws ApiError with a friendly message. */
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${config.baseUrl}${path}`, {
+      signal: init.signal,
       method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
       headers: {
         Accept: "application/json",

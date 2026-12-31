@@ -1,3 +1,5 @@
+import { protectCalendarSecrets } from "@/lib/services/calendar-secrets";
+import { pruneCalendarEvents } from "@/lib/services/calendar-analytics";
 import { NextResponse, type NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { refreshDemo } from "@/lib/demo-seed";
@@ -31,6 +33,7 @@ async function step<T>(name: string, fn: () => Promise<T>) {
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return new NextResponse("Unauthorized", { status: 401 });
+  await step("calendar-event-retention", pruneCalendarEvents);
   const calendars = await step("calendars", syncAllFeeds);
   const emails = await step("emails", () => sendScheduledEmails());
   const billing = await step("billing", () => syncSubscriptionQuantities());
@@ -38,6 +41,7 @@ export async function GET(req: NextRequest) {
   const demo = await step("demo", () => refreshDemo(db));
   const welcome = await step("welcome-emails", async () => sendWelcomeEmails(await appOrigin()));
   const waitlistReminders = await step("waitlist-reminders", async () => remindUnregistered(await appOrigin()));
+  await step("calendar-secrets", () => protectCalendarSecrets());
   const encryption = await step("encryption", () => reencryptGuestData());
   const idNumbers = await step("id-numbers", () => purgeOldIdNumbers());
   return NextResponse.json({ data: { calendars, emails, billing, billingReminders, demo, welcome, waitlistReminders, encryption, idNumbers } });

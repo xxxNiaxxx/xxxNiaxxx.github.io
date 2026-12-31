@@ -30,7 +30,7 @@ export function CalendarSync({ propertyId, feeds, exportPath, canEdit }: { prope
       <div className="grid gap-2">
         <div className="font-medium">Λήψη κρατήσεων από τις πλατφόρμες</div>
         <p className="text-[13px] text-muted-foreground">
-          Οι νέες κρατήσεις έρχονται μόνες τους (κάθε φορά που ανοίγετε την εφαρμογή και μία φορά τη νύχτα). Το iCal δεν έχει ποσά ούτε ονόματα:
+          Οι νέες κρατήσεις ενημερώνονται αυτόματα στο άνοιγμα και περιοδικά όσο χρησιμοποιείτε την εφαρμογή. Το iCal δεν έχει ποσά ούτε ονόματα:
           συμπληρώστε τα ή κάντε <Link href="/reservations/import" className="underline">εισαγωγή του αρχείου κρατήσεων</Link> — θα ενημερωθούν οι ίδιες κρατήσεις.
         </p>
         <Link href="/help#airbnb-booking" className="text-[13px] font-medium text-accent underline-offset-4 hover:underline">Πώς παίρνω τον σύνδεσμο από το Airbnb και τη Booking →</Link>
@@ -43,6 +43,22 @@ export function CalendarSync({ propertyId, feeds, exportPath, canEdit }: { prope
                   <div className={`text-xs ${f.lastError ? "text-danger" : "text-muted-foreground"}`}>
                     {f.lastError ?? (f.lastSyncedAt ? `Τελευταίος συγχρονισμός ${formatDateTime(f.lastSyncedAt)}` : "Δεν έχει συγχρονιστεί")}
                   </div>
+                  {f.history.length >= 3 && f.history.slice(0, 3).every(run => !run.success) && (
+                    <p className="mt-1 text-xs text-danger">Οι τελευταίες 3 προσπάθειες απέτυχαν. Ελέγξτε τον σύνδεσμο iCal και επιβεβαιώστε τις κρατήσεις στην πλατφόρμα.</p>
+                  )}
+                  {f.history.length > 0 && (
+                    <details className="mt-1 text-xs">
+                      <summary className="cursor-pointer text-accent">Ιστορικό συγχρονισμών</summary>
+                      <ol className="divide-y divide-border">
+                        {f.history.map((run, index) => (
+                          <li key={index} className="py-1">
+                            {formatDateTime(run.at)} · {run.success ? "Επιτυχία" : "Αποτυχία"}
+                            <div>Νέες {run.created} · Ενημερώσεις {run.updated} · Ακυρώσεις {run.cancelled} · Παραλείψεις {run.skipped}</div>
+                          </li>
+                        ))}
+                      </ol>
+                    </details>
+                  )}
                 </div>
                 {canEdit && (
                   <Button size="icon" variant="ghost" className="size-8" aria-label="Αφαίρεση ημερολογίου" disabled={pending}

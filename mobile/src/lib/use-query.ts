@@ -1,3 +1,4 @@
+import { onCalendarRefresh } from "./calendar-refresh";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { api, ApiError } from "./api";
@@ -34,7 +35,10 @@ export function useQuery<T>(path: string | null) {
   useFocusEffect(
     useCallback(() => {
       void load();
-    }, [load]),
+      if (path && /^\/api\/(dashboard|calendar|reservations|properties|tasks)(?:[/?]|$)/.test(path)) {
+        return onCalendarRefresh(() => void load());
+      }
+    }, [load, path]),
   );
 
   return { data, error, loading, refreshing, reload: () => load("refresh"), setData };

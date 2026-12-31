@@ -1,3 +1,4 @@
+import { dateToISO, zonedDateTime, zonedISODate } from "@/lib/dates";
 import Stripe from "stripe";
 import { db } from "@/lib/db";
 import { isPlatformAdmin, sendEmail } from "@/lib/email";
@@ -8,8 +9,8 @@ import { assertNotDemo } from "@/lib/demo";
 /**
  * Subscriptions, paid by card through Stripe Checkout; cards, invoices and
  * cancellation in the Stripe customer portal. Everyone uses the app free
- * until the end of 2026; subscribing earlier starts the first charge on
- * 1 January 2027.
+ * until the end of March 2027; subscribing earlier starts the first charge on
+ * 1 April 2027.
  *
  * Price, graduated (PROPERTY_PRICE_TIERS): 12 € a month for each of the
  * first 2 properties, 10 € for the 3rd–5th, 8 € from the 6th, only for the
@@ -24,7 +25,7 @@ import { assertNotDemo } from "@/lib/demo";
  * (3 €, monthly, per unit), STRIPE_WEBHOOK_SECRET. The quantity sent to
  * Stripe is still the number of properties; Stripe applies the tiers.
  */
-export const FREE_UNTIL = new Date("2027-01-01T00:00:00+02:00");
+export const FREE_UNTIL = new Date("2027-04-01T00:00:00+03:00");
 /** Graduated: each tier's price applies to the properties within it (must match the Stripe price). */
 export const PROPERTY_PRICE_TIERS = [
   { upTo: 2, price: 12 },
@@ -65,8 +66,18 @@ function stripe() {
 /** For «Φέρτε έναν φίλο» (lib/services/referrals.ts). */
 export const stripeForReferrals = () => stripe();
 
-/** End of the organization's free use: 1 January 2027, later with months earned by referrals. */
-export const freeUntilOf = (org: { freeUntil?: Date | null }) => (org.freeUntil && org.freeUntil > FREE_UNTIL ? org.freeUntil : FREE_UNTIL);
+/** Same day `months` later on the Athens calendar (free use always ends at midnight in Greece). */
+export const addFreeMonths = (d: Date, months: number) => {
+  const [y, m, day] = zonedISODate(d).split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + months, day));
+  return zonedDateTime(dateToISO(t));
+};
+
+/** Preserve earned months even when the previous campaign end was stored in the database. */
+export function freeUntilOf(org: { freeUntil?: Date | null; referralMonths?: number }) {
+  const minimum = org.referralMonths ? addFreeMonths(FREE_UNTIL, org.referralMonths) : FREE_UNTIL;
+  return org.freeUntil && org.freeUntil > minimum ? org.freeUntil : minimum;
+}
 
 type BillingOrg = {
   id: string;
@@ -94,7 +105,7 @@ export async function hasAccess(org: BillingOrg, now = new Date()) {
 /** For requireOrganizationMember: a clear message instead of the app when the free period is over and nothing is paid. */
 export async function assertAccess(organizationId: string, now = new Date()) {
   if (now < FREE_UNTIL) return;
-  const org = await db.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { id: true, billingExempt: true, subscriptionStatus: true, currentPeriodEnd: true, freeUntil: true } });
+  const org = await db.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { id: true, billingExempt: true, subscriptionStatus: true, currentPeriodEnd: true, freeUntil: true, referralMonths: true } });
   if (!(await hasAccess(org, now))) {
     throw new AppError("PAYMENT_REQUIRED", "Η δωρεάν περίοδος έληξε. Ο ιδιοκτήτης του λογαριασμού μπορεί να ενεργοποιήσει τη συνδρομή από την ιστοσελίδα.");
   }
@@ -105,12 +116,14 @@ const activeProperties = (organizationId: string) => db.property.count({ where: 
 const addMonth = (d: Date) => {
   const r = new Date(d);
   r.setUTCMonth(r.getUTCMonth() + 1);
+  // Stripe clamps a 31st anchor to the last day of a shorter month.
+  if (r.getUTCDate() !== d.getUTCDate()) r.setUTCDate(0);
   return r;
 };
 
 const athensDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Athens" }).format(d);
 
-/** The period the next charge pays for: after the current period, else from the end of the free use (1 January 2027 or later) or from now. */
+/** The period the next charge pays for: after the current period, else from the end of the free use (1 April 2027 or later) or from now. */
 export function nextBillingPeriod(org: { currentPeriodEnd: Date | null; freeUntil?: Date | null }, now = new Date()) {
   const free = freeUntilOf(org);
   const start = org.currentPeriodEnd && org.currentPeriodEnd > now ? org.currentPeriodEnd : now < free ? free : now;
@@ -184,6 +197,11 @@ export async function startCheckout(ctx: OrgContext, user: { email: string; name
   if (!billingConfigured() && !stripeOverride) throw new AppError("BAD_REQUEST", "Οι πληρωμές δεν έχουν ρυθμιστεί ακόμη.");
   const org = await db.organization.findUniqueOrThrow({ where: { id: ctx.organizationId } });
   if (org.subscriptionStatus && PAID_STATUSES.has(org.subscriptionStatus)) throw new AppError("CONFLICT", "Υπάρχει ήδη ενεργή συνδρομή.");
+  const remaining = freeUntilOf(org).getTime() - now.getTime();
+  // Stripe requires a trial end at least 48 hours ahead. Never fall back to an immediate charge.
+  if (remaining > 0 && remaining <= 50 * 3_600_000) {
+    throw new AppError("BAD_REQUEST", "Η δωρεάν περίοδος λήγει σύντομα. Ενεργοποιήστε τη συνδρομή μετά τη λήξη της για να μην χρεωθείτε νωρίτερα.");
+  }
   let customer = org.stripeCustomerId;
   if (!customer) {
     customer = (await stripe().customers.create({ email: user.email, name: org.name, metadata: { organizationId: org.id } })).id;
@@ -197,9 +215,7 @@ export async function startCheckout(ctx: OrgContext, user: { email: string; name
     line_items: lineItems(quantitiesFor(await billableProperties(org.id, first.start, first.end))),
     subscription_data: {
       metadata: { organizationId: org.id },
-      // During the free use the first charge is when it ends (1 January, or later with referral months). Stripe needs
-      // a trial end at least 48 hours ahead; in the last two days the subscription simply starts now.
-      ...(freeUntilOf(org).getTime() - now.getTime() > 50 * 3_600_000 ? { trial_end: Math.floor(freeUntilOf(org).getTime() / 1000) } : {}),
+      ...(remaining > 0 ? { trial_end: Math.floor(freeUntilOf(org).getTime() / 1000) } : {}),
     },
     customer_update: { name: "auto", address: "auto" },
     billing_address_collection: "required",
@@ -316,10 +332,10 @@ export async function syncSubscriptionQuantities(now = new Date()) {
   return { updated };
 }
 
-/** Days in December 2026 when owners without a subscription are reminded (the terms promise 30 days' notice). */
-const REMINDER_DAYS = ["2026-12-01", "2026-12-24"];
+/** Days in March 2027 when owners without a subscription are reminded (the terms promise 30 days' notice). */
+const REMINDER_DAYS = ["2027-03-01", "2027-03-24"];
 
-/** "The free period ends on 31 December": to owners and administrators of organizations that have not subscribed. */
+/** "The free period ends on 31 March": to owners and administrators of organizations that have not subscribed. */
 export async function sendFreePeriodReminders(origin: string, now = new Date()) {
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Athens" }).format(now);
   const key = [...REMINDER_DAYS].reverse().find((d) => d <= today);
@@ -339,21 +355,21 @@ export async function sendFreePeriodReminders(origin: string, now = new Date()) 
   for (const org of orgs) {
     const emails = org.members.map((m) => m.user.email);
     if (emails.some((e) => isPlatformAdmin(e)) || !emails.length) continue;
-    // Free months from referrals: their free use does not end on 31 December.
+    // Free months from referrals: their free use does not end on 31 March.
     if (freeUntilOf(org) > FREE_UNTIL) continue;
     const units = await db.property.findMany({ where: { organizationId: org.id, status: "ACTIVE" }, select: { rentalUnits: true } });
     const properties = Math.max(1, units.length);
     const fullMonth = units.length ? units.reduce((a, p, i) => a + propertyMonthlyPrice(p.rentalUnits, i + 1), 0) : PRICE_PER_PROPERTY;
     await sendEmail({
       to: emails,
-      subject: "Η δωρεάν περίοδος λήγει στις 31 Δεκεμβρίου",
+      subject: "Η δωρεάν περίοδος λήγει στις 31 Μαρτίου",
       text:
-        `Η εφαρμογή είναι δωρεάν για το «${org.name}» μέχρι τις 31 Δεκεμβρίου 2026.\n\n` +
-        `Από 1 Ιανουαρίου 2027 η συνδρομή είναι ${PRICE_SUMMARY}, μόνο για τους μήνες που έχει κρατήσεις ` +
+        `Η εφαρμογή είναι δωρεάν για το «${org.name}» μέχρι τις 31 Μαρτίου 2027.\n\n` +
+        `Από 1 Απριλίου 2027 η συνδρομή είναι ${PRICE_SUMMARY}, μόνο για τους μήνες που έχει κρατήσεις ` +
         `(+${PRICE_PER_EXTRA_ROOM} € για κάθε επιπλέον δωμάτιο στον ίδιο ΑΜΑ). Για τα ${properties} ` +
         `${properties === 1 ? "κατάλυμά" : "καταλύματά"} σας, έναν μήνα με κρατήσεις σε όλα: ${fullMonth} €. Δεν χρεώνεστε τίποτα αν δεν ` +
-        "ενεργοποιήσετε συνδρομή· αν την ενεργοποιήσετε τώρα, η πρώτη χρέωση γίνεται 1 Ιανουαρίου.\n\n" +
-        "Χωρίς συνδρομή, από 1 Ιανουαρίου βλέπετε μόνο τη σελίδα συνδρομής και μπορείτε να εξαγάγετε όλα τα δεδομένα σας.",
+        "ενεργοποιήσετε συνδρομή· αν την ενεργοποιήσετε τώρα, η πρώτη χρέωση γίνεται 1 Απριλίου.\n\n" +
+        "Χωρίς συνδρομή, από 1 Απριλίου βλέπετε μόνο τη σελίδα συνδρομής και μπορείτε να εξαγάγετε όλα τα δεδομένα σας.",
       action: { label: "Συνδρομή", url: `${origin}/billing` },
     });
     await db.organization.update({ where: { id: org.id }, data: { billingReminderSent: key } });

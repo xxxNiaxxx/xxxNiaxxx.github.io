@@ -13,6 +13,7 @@ datasource db {
 // ─── Identity & tenancy ──────────────────────────────────────────────
 
 model User {
+  calendarEvents CalendarEvent[]
   id              String    @id @default(cuid())
   email           String    @unique
   name            String?
@@ -102,6 +103,7 @@ enum TaxRegimeSetting {
 }
 
 model Organization {
+  calendarEvents CalendarEvent[]
   id                   String           @id @default(cuid())
   name                 String
   taxRegime            TaxRegimeSetting @default(AUTO)
@@ -216,6 +218,7 @@ model Property {
   compliance       Json           @default("{}")
   /// Secret token of the property's public iCal export (for Airbnb/Booking to block dates).
   icalToken        String?        @unique
+  icalTokenHash    String?        @unique
   /// Secret token of the property's guest guide (/guide/…).
   publicToken      String?        @unique
   /// Token of the direct booking page (/book/…) — separate, so the public booking link never opens the guide.
@@ -315,6 +318,7 @@ model Reservation {
   calendarFeedId     String?
   /// UID of the iCal event, to recognise it on the next sync.
   icalUid            String?
+  icalMissingSince   DateTime?
   /// Every column of the platform's export row (Booking/Airbnb), shown as is on the reservation.
   platformDetails    Json?
   /// Platform commission charged on this stay (e.g. Booking.com 15%).
@@ -635,8 +639,11 @@ model CalendarFeed {
   propertyId     String
   source         ReservationSource
   url            String
+  urlIndex       String?
   lastSyncedAt   DateTime?
+  syncLeaseUntil DateTime?
   lastError      String?
+  syncHistory    Json      @default("[]")
   createdAt      DateTime          @default(now())
 
   organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -644,8 +651,9 @@ model CalendarFeed {
   reservations Reservation[]
   conflicts    CalendarConflict[]
 
-  @@unique([propertyId, url])
+  @@unique([propertyId, urlIndex])
   @@index([organizationId])
+  @@index([lastSyncedAt])
 }
 
 /// A stay in a platform calendar that falls on dates already taken by another
@@ -838,4 +846,19 @@ model SecurityEvent {
 
   @@index([userId, kind, createdAt])
   @@index([organizationId, kind, createdAt])
+}
+
+model CalendarEvent {
+  id             String   @id @default(cuid())
+  userId         String
+  organizationId String
+  stage          String
+  platform       String
+  createdAt      DateTime @default(now())
+  user           User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([organizationId])
+  @@index([userId])
 }

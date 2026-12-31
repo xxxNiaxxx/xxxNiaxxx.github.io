@@ -1,3 +1,4 @@
+import { CalendarAnalytics } from "@/components/admin/calendar-analytics";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ActivityAdmin } from "@/components/admin/activity-admin";
@@ -16,6 +17,7 @@ export default async function ActivityAdminPage() {
   return (
     <>
       <PageHeader title="Χρήστες live" description="Ποιοι χρησιμοποιούν την εφαρμογή τώρα και τις τελευταίες ημέρες · ανανεώνεται μόνο του κάθε 30 δευτερόλεπτα" />
+      <CalendarAnalytics />
       <ActivityAdmin data={activity} />
     </>
   );

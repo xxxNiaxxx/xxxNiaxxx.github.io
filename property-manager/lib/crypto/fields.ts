@@ -123,3 +123,4 @@ export const phoneIndex = (phone: string | null | undefined) => blindIndex("phon
 
 /** Id of the key new values are encrypted with ("k" or "a"). */
 export const currentKeyId = () => keyring().primaryId;
+export const calendarUrlIndex = (propertyId: string, url: string) => blindIndex(`calendar:${propertyId}`, url);

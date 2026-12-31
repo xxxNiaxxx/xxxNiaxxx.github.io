@@ -14,7 +14,7 @@ export const WELCOME_DAYS = [1, 3, 7] as const;
 const MAX_AGE_DAYS = 10;
 const DAY = 86_400_000;
 
-type Recipient = { id: string; name: string | null; email: string; hasProperty: boolean };
+type Recipient = { id: string; name: string | null; email: string; hasProperty: boolean; calendarPath?: string };
 
 const greeting = (name: string | null) => {
   const first = name?.trim().split(/\s+/)[0];
@@ -26,6 +26,17 @@ export function welcomeEmail(step: number, u: Recipient, origin: string): EmailM
   const help = `${origin}/help#airbnb-booking`;
   const sign = `\n\nΜε εκτίμηση,\nΗ ομάδα του ${APP_NAME}`;
   const footer = `\n\n—\nΔεν θέλετε άλλα τέτοια email (συμβουλές και νέα); Διαγραφή: ${unsubscribeUrl(origin, u.id)}`;
+  if (u.calendarPath && (step === 1 || step === 2)) {
+    return {
+      to: u.email,
+      subject: step === 1 ? "Το κατάλυμά σας είναι έτοιμο για σύνδεση" : "Χρειάζεστε βοήθεια με το ημερολόγιο;",
+      text:
+        `${greeting(u.name)}\n\nΣυνδέστε το ημερολόγιο Airbnb ή Booking.com για να ενημερώνονται αυτόματα οι κρατήσεις σας. Δεν χρειάζεστε αρχείο κρατήσεων ή κωδικούς πλατφόρμας.\n\n` +
+        `Επιλέξτε την πλατφόρμα στον οδηγό, αντιγράψτε τον σύνδεσμο εξαγωγής iCal και επικολλήστε τον στην εφαρμογή. Αν έχετε ήδη προσθέσει τον σύνδεσμο, ελέγξτε το μήνυμα και πατήστε «Συγχρονισμός τώρα».\n\n` +
+        `Οδηγίες: ${help}\nΟ σύνδεσμος του ημερολογίου σας είναι ιδιωτικός. Μην τον στείλετε με email.${sign}${footer}`,
+      action: { label: "Άνοιγμα οδηγού σύνδεσης", url: origin + u.calendarPath },
+    };
+  }
   if (step === 1) {
     return {
       to: u.email,
@@ -33,8 +44,8 @@ export function welcomeEmail(step: number, u: Recipient, origin: string): EmailM
       text:
         `${greeting(u.name)}\n\nκαλώς ήρθατε! Με 3 βήματα (περίπου 10 λεπτά) βλέπετε όλη τη χρονιά σας:\n\n` +
         `1. ${u.hasProperty ? "✓ Το κατάλυμα το έχετε ήδη βάλει." : "Προσθέστε το κατάλυμά σας (Ακίνητα). Βάλτε και τον ΑΜΑ του."}\n` +
-        `2. Συνδέστε το ημερολόγιο της Airbnb και της Booking, για να έρχονται μόνες τους οι νέες κρατήσεις.\n` +
-        `3. Ανεβάστε το αρχείο κρατήσεων από 1/1 μέχρι σήμερα: βλέπετε αμέσως έσοδα, προμήθειες, ΤΑΚΚ και εκτίμηση φόρου.\n\n` +
+        `2. Ελέγξτε τα ημερολόγια Airbnb ή Booking.com στο κατάλυμά σας.\n` +
+        `3. Προαιρετικά, ανεβάστε το αρχείο κρατήσεων από 1/1 μέχρι σήμερα: βλέπετε αμέσως έσοδα, προμήθειες, ΤΑΚΚ και εκτίμηση φόρου.\n\n` +
         `Πού βρίσκετε τον σύνδεσμο και το αρχείο σε κάθε πλατφόρμα: ${help}\n\n${FREE_UNTIL_NOTE}${sign}${footer}`,
       action: { label: u.hasProperty ? "Εισαγωγή κρατήσεων" : "Προσθήκη καταλύματος", url: `${origin}${u.hasProperty ? "/reservations/import" : "/properties"}` },
     };
@@ -89,7 +100,17 @@ export async function sendWelcomeEmails(origin: string, now = new Date()) {
       createdAt: { gte: new Date(now.getTime() - MAX_AGE_DAYS * DAY), lte: new Date(now.getTime() - WELCOME_DAYS[0] * DAY) },
       NOT: { email: { endsWith: `@${DEMO_EMAIL_DOMAIN}` } },
     },
-    select: { id: true, name: true, email: true, createdAt: true, welcomeEmails: true, memberships: { select: { organization: { select: { _count: { select: { properties: true } } } } } } },
+    select: { id: true, name: true, email: true, createdAt: true, welcomeEmails: true, memberships: { select: {
+      role: true,
+      organization: { select: {
+        isDemo: true,
+        _count: { select: { properties: true } },
+        properties: {
+          where: { status: "ACTIVE", calendarFeeds: { none: { lastSyncedAt: { not: null }, lastError: null } } },
+          select: { id: true }, orderBy: { createdAt: "asc" }, take: 1,
+        },
+      } },
+    } } },
   });
   let sent = 0;
   for (const u of users) {
@@ -97,10 +118,15 @@ export async function sendWelcomeEmails(origin: string, now = new Date()) {
     const due = WELCOME_DAYS.filter((d) => d <= age).length;
     if (due <= u.welcomeEmails) continue;
     const hasProperty = u.memberships.some((m) => m.organization._count.properties > 0);
+    // A deep link must not point into another active organization.
+    const membership = u.memberships.length === 1 ? u.memberships[0] : null;
+    const target = membership && membership.role !== "MEMBER" && !membership.organization.isDemo
+      ? membership.organization.properties[0] : undefined;
+    const calendarPath = target ? `/properties/${target.id}#calendars` : undefined;
     // Claim the step first, so two runs never send it twice.
-    const { count } = await db.user.updateMany({ where: { id: u.id, welcomeEmails: u.welcomeEmails }, data: { welcomeEmails: due } });
+    const { count } = await db.user.updateMany({ where: { id: u.id, welcomeEmails: u.welcomeEmails, emailOptOutAt: null }, data: { welcomeEmails: due } });
     if (!count) continue;
-    if (await sendEmail(welcomeEmail(due, { id: u.id, name: u.name, email: u.email, hasProperty }, origin))) sent++;
+    if (await sendEmail(welcomeEmail(due, { id: u.id, name: u.name, email: u.email, hasProperty, calendarPath }, origin))) sent++;
     else await db.user.update({ where: { id: u.id }, data: { welcomeEmails: u.welcomeEmails } }); // email not set up: try again tomorrow
   }
   return { sent };

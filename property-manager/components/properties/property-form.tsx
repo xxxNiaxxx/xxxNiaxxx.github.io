@@ -1,5 +1,6 @@
 "use client";
 
+import { trackCalendar } from "@/lib/client/calendar-events";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,7 @@ export function PropertyFormDialog({ property, trigger, canConnect }: { canConne
         <DialogContent title="Το κατάλυμά σας δημιουργήθηκε!" description={created.name}>
           <p className="text-sm">Συνδέστε Airbnb ή Booking.com για αυτόματη ενημέρωση κρατήσεων. Δεν χρειάζεται να ανεβάσετε αρχείο ή να δώσετε κωδικούς.</p>
           <DialogFooter>
-            <Button variant="ghost" onClick={close}>Αργότερα</Button>
+            <Button variant="ghost" onClick={() => { trackCalendar("later"); close(); }}>Αργότερα</Button>
             <Button onClick={() => {
               setCreated(null);
               router.push(`/properties/${created.id}#calendars`);

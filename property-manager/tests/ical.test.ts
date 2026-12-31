@@ -50,6 +50,23 @@ describe("calendar sync", () => {
     })).id;
   });
 
+  it("keeps ten sanitized attempts and records recovery", async () => {
+    const feed = await db.calendarFeed.create({ data: {
+      organizationId: ctx.organizationId, propertyId, source: "AIRBNB", url: "https://www.airbnb.com/calendar/ical/private.ics",
+    } });
+    for (let i = 0; i < 10; i++) {
+      await syncFeed(feed, NOW, async () => { throw new Error(feed.url); });
+    }
+    await syncFeed(feed, NOW, async () => airbnb([]));
+    const saved = await db.calendarFeed.findUniqueOrThrow({ where: { id: feed.id } });
+    expect(saved.syncHistory).toHaveLength(10);
+    expect(saved.syncHistory).toEqual([expect.objectContaining({ success: true }),
+      ...Array(9).fill(expect.objectContaining({ success: false }))]);
+    expect(JSON.stringify(saved.syncHistory)).not.toContain("private");
+    expect(saved.lastError).toBeNull();
+    await db.calendarFeed.delete({ where: { id: feed.id } });
+  });
+
   it("creates stays, follows date changes and cancels stays that disappear", async () => {
     const feed = await db.calendarFeed.create({ data: { organizationId: ctx.organizationId, propertyId, source: "AIRBNB", url: "https://www.airbnb.com/calendar/ical/1.ics" } });
     let calendar = airbnb([
@@ -69,9 +86,24 @@ describe("calendar sync", () => {
     // Same calendar again: nothing changes.
     expect(await syncFeed(feed, NOW, fetchText)).toMatchObject({ created: 0, updated: 0, cancelled: 0 });
 
+    const original = calendar;
+    const later = (minutes: number) => new Date(NOW.getTime() + minutes * 60_000);
+    expect((await syncFeed(feed, NOW, async () => original.slice(0, -6))).error).toMatch(/Ελλιπές/);
+    expect((await syncFeed(feed, NOW, async () => original.replace("DTSTART", "BAD"))).error).toMatch(/Ελλιπές/);
+    for (const time of [NOW, later(35)]) {
+      expect(await syncFeed(feed, time, async () => airbnb([]))).toMatchObject({ cancelled: 0, error: expect.stringContaining("Λείπουν") });
+    }
     // a1 moved by a day, a2 disappeared (cancelled on Airbnb).
     calendar = airbnb([{ uid: "a1", start: "2026-10-12", end: "2026-10-15", code: "HMAAA11111" }]);
-    expect(await syncFeed(feed, NOW, fetchText)).toMatchObject({ updated: 1, cancelled: 1 });
+    expect(await syncFeed(feed, later(40), fetchText)).toMatchObject({ updated: 1, cancelled: 0 });
+    expect((await syncFeed(feed, later(41), fetchText)).cancelled).toBe(0);
+    const restored = airbnb([{ uid: "a1", start: "2026-10-12", end: "2026-10-15" }, { uid: "a2", start: "2026-10-20", end: "2026-10-22" }]);
+    await syncFeed(feed, later(42), async () => restored);
+    expect((await syncFeed(feed, later(80), fetchText)).cancelled).toBe(0);
+    await syncFeed(feed, later(81), async () => "invalid");
+    expect((await syncFeed(feed, later(120), fetchText)).cancelled).toBe(0);
+    expect((await syncFeed(feed, later(149), fetchText)).cancelled).toBe(0);
+    expect((await syncFeed(feed, later(150), fetchText)).cancelled).toBe(1);
     expect(await db.reservation.findFirstOrThrow({ where: { icalUid: "a2" } })).toMatchObject({ status: "CANCELLED" });
     const moved = await db.reservation.findFirstOrThrow({ where: { icalUid: "a1" } });
     expect(moved.checkIn.toISOString().slice(0, 10)).toBe("2026-10-12");

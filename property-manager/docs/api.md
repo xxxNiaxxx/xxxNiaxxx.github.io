@@ -137,14 +137,14 @@ cancellations carry no rent; each row succeeds or fails on its own →
 | GET | `/api/properties/:id/calendars` | the property's imported feeds and its own export path |
 | POST | `/api/properties/:id/calendars` | ADMIN+ · `{ source, url }` (a platform from `CALENDAR_SOURCES`) (public `https://` only) — added and synced right away |
 | DELETE | `/api/calendars/:id` | ADMIN+ · reservations it created stay |
-| POST | `/api/calendars/sync` | `{ propertyId?, force? }` — without `force` only feeds not read in the last 30 minutes (the web and mobile apps call it on open) |
+| POST | `/api/calendars/sync` | `{ propertyId?, force?, opening? }` — automatic checks every five minutes, one-minute deduplication on open/resume, forced refresh for admins only. |
 | POST | `/api/properties/:id/calendars/export` | ADMIN+ · creates/replaces the secret export link |
 | GET | `/api/ical/:token` | **public** iCal of the property's stays (no guest data) for Airbnb/Booking to block dates |
 | GET | `/api/cron/ical` | Vercel Cron, nightly (`vercel.json`), `Authorization: Bearer $CRON_SECRET` |
 
 Sync rules: new stays are created as reservations with amount 0 and a placeholder
 guest ("Επισκέπτης Airbnb"); changed dates are updated; stays that disappear before
-arrival are cancelled; dates already taken by another reservation are skipped; a
+arrival require two valid observations at least 30 minutes apart and a bulk-removal check before cancellation; dates already taken by another reservation are skipped; a
 cancelled reservation is never revived. Airbnb host blocks ("Not available") are
 ignored; Booking.com marks every unavailable night "CLOSED - Not available", so
 manual closures there also appear (cancel them once — they stay cancelled). The
@@ -275,3 +275,22 @@ reservations have `paymentMethod` (see `lib/aade.ts`, null = platform default).
 The nightly cron (`/api/cron/ical`) also sends the reminder emails (at most one
 a day per organization) and, on days 1–3 of a month, the monthly report.
 `GET /api/dashboard` includes `savings` and `priceIdeas`.
+
+### Optional five-minute calendar trigger
+
+The daily Vercel job stays enabled. For the separate GitHub Actions workflow,
+after deploying the API and migration, configure the same independent random
+`CALENDAR_SYNC_SECRET` as a production Vercel environment variable and GitHub
+Actions secret. Set the GitHub Actions repository variable
+`CALENDAR_SYNC_ENABLED=true` only after verifying the production hostname in
+`.github/workflows/calendar-sync.yml`. Run the workflow manually once from main
+and verify the last sync time. Disable by clearing the variable. Never reuse
+`CRON_SECRET`. The trigger only accepts authenticated POST requests at
+`/api/cron/calendar-sync`. It returns counts, never URLs.
+
+GitHub may delay or drop scheduled runs. Public repository schedules can be
+disabled after 60 days of inactivity. Monitor Actions usage and Vercel quotas.
+Each run considers up to 100 due feeds, oldest first, and starts work for up
+to 35 seconds with three property workers. A 90-second per-feed lease expires
+automatically after an interrupted request. The 30-minute confirmation period
+for missing stays is independent of polling frequency.

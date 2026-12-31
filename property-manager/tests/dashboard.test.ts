@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { db } from "@/lib/db";
 import { zonedDateTime } from "@/lib/dates";
 import type { OrgContext } from "@/lib/permissions";
-import { getDashboard } from "@/lib/services/dashboard";
+import { calendarHealth, getDashboard } from "@/lib/services/dashboard";
 import { getRevenueSummary } from "@/lib/services/financials";
 import { createReservation } from "@/lib/services/reservations";
 import { createGuest, createProperty, createTenant, resetDatabase } from "./helpers";
@@ -84,5 +84,18 @@ describe("dashboard calculations", () => {
     expect(s).toMatchObject({ from: "2026-06-01", to: "2026-07-01", income: 1800, expenses: 60, net: 1740 });
     const one = s.byProperty.find((p) => p.name === "One");
     expect(one).toMatchObject({ income: 800, expenses: 60, net: 740, bookedNights: 8 });
+  });
+
+  it("isolates calendar health and hides private details", async () => {
+    const property = await db.property.findFirstOrThrow({ where: { organizationId: ctx.organizationId, status: "ACTIVE" } });
+    const data = { organizationId: ctx.organizationId, propertyId: property.id, source: "AIRBNB" as const, url: "private" };
+    await db.calendarFeed.createMany({ data: [data, { ...data, lastSyncedAt: NOW },
+      { ...data, lastSyncedAt: NOW, lastError: "private" },
+      { ...data, lastSyncedAt: new Date(NOW.getTime() - 26 * 3600000) }] });
+    const health = await calendarHealth(ctx, NOW);
+    expect(health.total).toBe(4);
+    expect(health.issues).toHaveLength(3);
+    expect(JSON.stringify(health)).not.toContain("private");
+    expect((await calendarHealth(other, NOW)).total).toBe(0);
   });
 });

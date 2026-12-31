@@ -12,7 +12,7 @@ import type { BillingState } from "@/lib/services/billing";
 
 const STATUS: Record<string, { label: string; tone: BadgeTone }> = {
   active: { label: "Ενεργή", tone: "success" },
-  trialing: { label: "Ενεργή · πρώτη χρέωση 1/1/2027", tone: "success" },
+  trialing: { label: "Ενεργή · πρώτη χρέωση 1/4/2027", tone: "success" },
   past_due: { label: "Η πληρωμή απέτυχε", tone: "warning" },
   unpaid: { label: "Απλήρωτη", tone: "danger" },
   canceled: { label: "Ακυρώθηκε", tone: "neutral" },
@@ -29,7 +29,7 @@ export function BillingPanel({ state, justSubscribed }: { state: BillingState; j
   const go = (endpoint: string) =>
     run(() => api<{ url: string }>(endpoint, { method: "POST" }), { refresh: false, onSuccess: ({ url }) => window.location.assign(url) });
   const known = state.status ? STATUS[state.status] ?? { label: state.status, tone: "neutral" as const } : null;
-  // The first charge is when the free use ends (later than 1/1/2027 with months from referrals).
+  // The first charge is when the free use ends (later than 1/4/2027 with months from referrals).
   const status = known && state.status === "trialing" ? { ...known, label: `Ενεργή · πρώτη χρέωση ${formatDay(state.nextPeriod.from, { day: "numeric", month: "numeric", year: "numeric" })}` } : known;
 
   return (

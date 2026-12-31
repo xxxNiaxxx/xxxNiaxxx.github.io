@@ -1,16 +1,15 @@
 import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { dateToISO, zonedDateTime, zonedISODate } from "@/lib/dates";
 import { db } from "@/lib/db";
 import { reportError } from "@/lib/monitoring/errors";
 import type { OrgContext } from "@/lib/permissions";
-import { FREE_UNTIL, freeUntilOf, stripeForReferrals } from "./billing";
+import { addFreeMonths, freeUntilOf, stripeForReferrals } from "./billing";
 
 /*
  * «Φέρτε έναν φίλο»: each organization has a link (/waitlist?ref=CODE). When an
  * organization that signed up through it adds its first property, both get
  * REFERRAL_MONTHS more free months, added after the end of their free use
- * (1 January 2027, or later if they already have extra months). The one who
+ * (1 April 2027, or later if they already have extra months). The one who
  * shares the link earns at most MAX_REFERRAL_MONTHS this way.
  */
 
@@ -29,13 +28,6 @@ export function normalizeReferralCode(v: unknown) {
 }
 
 const SELECT = { referralCode: true, referralMonths: true, freeUntil: true, referredById: true, referralRewardedAt: true, isDemo: true } as const;
-
-/** Same day `months` later on the Athens calendar (free use always ends at midnight in Greece). */
-const addMonths = (d: Date, months: number) => {
-  const [y, m, day] = zonedISODate(d).split("-").map(Number);
-  const t = new Date(Date.UTC(y, m - 1 + months, day));
-  return zonedDateTime(dateToISO(t));
-};
 
 /** The organization's link and what it has earned (billing page). */
 export async function referralState(ctx: OrgContext, origin: string) {
@@ -84,8 +76,8 @@ async function grant(tx: Prisma.TransactionClient, organizationId: string, now: 
   const org = await tx.organization.findUniqueOrThrow({ where: { id: organizationId }, select: { referralMonths: true, freeUntil: true, stripeSubscriptionId: true, billingExempt: true } });
   const months = capped ? Math.min(REFERRAL_MONTHS, MAX_REFERRAL_MONTHS - org.referralMonths) : REFERRAL_MONTHS;
   if (months <= 0) return null;
-  const from = [FREE_UNTIL, org.freeUntil ?? FREE_UNTIL, now].reduce((a, b) => (b > a ? b : a));
-  const freeUntil = addMonths(from, months);
+  const from = [freeUntilOf(org), now].reduce((a, b) => (b > a ? b : a));
+  const freeUntil = addFreeMonths(from, months);
   await tx.organization.update({ where: { id: organizationId }, data: { referralMonths: { increment: months }, freeUntil } });
   return org.stripeSubscriptionId && !org.billingExempt ? { subscription: org.stripeSubscriptionId, freeUntil } : null;
 }

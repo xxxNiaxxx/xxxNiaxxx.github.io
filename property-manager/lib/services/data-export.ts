@@ -3,7 +3,7 @@ import { AppError } from "@/lib/errors";
 import { hasRole, type OrgContext } from "@/lib/permissions";
 
 /** Values that open public pages or bill the organization: never part of an export. */
-const SECRET_FIELDS = new Set(["icalToken", "publicToken", "bookingToken", "checkinToken", "stripeCustomerId", "stripeSubscriptionId"]);
+const SECRET_FIELDS = new Set(["icalTokenHash", "icalToken", "publicToken", "bookingToken", "checkinToken", "stripeCustomerId", "stripeSubscriptionId"]);
 
 const clean = <T extends object>(rows: T[]) =>
   rows.map((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !SECRET_FIELDS.has(k))));
@@ -25,7 +25,7 @@ export async function exportOrganizationData(ctx: OrgContext, now = new Date()) 
     db.transaction.findMany({ where }),
     db.message.findMany({ where }),
     db.taxFiling.findMany({ where }),
-    db.calendarFeed.findMany({ where }),
+    db.calendarFeed.findMany({ where, select: { id: true, propertyId: true, source: true, createdAt: true, lastSyncedAt: true } }),
     db.aIMemory.findMany({ where }),
   ]);
   return {

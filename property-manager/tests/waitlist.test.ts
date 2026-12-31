@@ -70,7 +70,7 @@ describe("waitlist", () => {
     const entry = await db.waitlistEntry.findUniqueOrThrow({ where: { email: data.email } });
     expect(entry).toMatchObject({ status: "PENDING", propertiesCount: 2, platforms: ["BOOKING_COM", "AIRBNB", "VRBO"], device: "ANDROID", playEmail: data.email });
     expect(sent.map((m) => m.to)).toEqual([data.email, ["owner@test.local"]]);
-    expect(sent[0].text).toContain("δωρεάν μέχρι το τέλος του 2026");
+    expect(sent[0].text).toContain("δωρεάν μέχρι το τέλος Μαρτίου 2027");
     expect(sent[1].action?.url).toBe(`${ORIGIN}/admin/waitlist`);
 
     // Asking again updates the same entry and sends nothing new.

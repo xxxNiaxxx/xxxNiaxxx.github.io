@@ -120,7 +120,7 @@ export function NetCalculator({ year }: { year: number }) {
         <div className="rounded-2xl border border-accent/30 bg-accent-soft/40 p-5">
           <p className="font-medium">Δείτε τα πραγματικά σας νούμερα, κράτηση-κράτηση</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Ανεβάστε τα αρχεία κρατήσεων της Airbnb και της Booking: η εφαρμογή βγάζει καθαρά, ΤΑΚΚ ανά μήνα, εκτίμηση φόρου και τη δήλωση στην ΑΑΔΕ. Δωρεάν μέχρι το τέλος του 2026.
+            Ανεβάστε τα αρχεία κρατήσεων της Airbnb και της Booking: η εφαρμογή βγάζει καθαρά, ΤΑΚΚ ανά μήνα, εκτίμηση φόρου και τη δήλωση στην ΑΑΔΕ. Δωρεάν μέχρι το τέλος Μαρτίου 2027.
           </p>
           <Link href="/waitlist?utm_source=calculator" className="mt-3 inline-block rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground">Θέλω να το δοκιμάσω</Link>
         </div>

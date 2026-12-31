@@ -34,7 +34,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </main>
       </div>
       <MobileBottomNav pendingActions={pendingActions} waitlistAdmin={admin} waitlistPending={waitlistPending} />
-      <CalendarAutoSync />
+      <CalendarAutoSync key={ctx.organizationId} />
     </div>
   );
 }

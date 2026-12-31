@@ -21,7 +21,7 @@ import { exportOrganizationData } from "@/lib/services/data-export";
 import { createGuest, createProperty, createReservationRow, createTenant, resetDatabase } from "./helpers";
 
 const BEFORE = new Date("2026-11-15T10:00:00Z");
-const AFTER = new Date("2027-01-02T10:00:00Z");
+const AFTER = new Date("2027-04-02T10:00:00Z");
 
 function fakeStripe() {
   const calls: Record<string, unknown[]> = { customers: [], sessions: [], updates: [] };
@@ -31,7 +31,7 @@ function fakeStripe() {
     customer: "cus_1",
     cancel_at_period_end: false,
     metadata: {},
-    items: { data: [{ id: "si_1", quantity, current_period_end: Math.floor(new Date("2027-02-01T00:00:00Z").getTime() / 1000) }] },
+    items: { data: [{ id: "si_1", quantity, current_period_end: Math.floor(new Date("2027-05-01T00:00:00Z").getTime() / 1000) }] },
   });
   return {
     calls,
@@ -61,10 +61,10 @@ describe("subscriptions", () => {
     const rooms = await db.property.update({ where: { id: (await createProperty(owner, { name: "B rooms" })).id }, data: { rentalUnits: 12 } });
     await createProperty(owner, { name: "C empty" });
     const guest = await createGuest(owner);
-    // January: both booked. February: only the flat. The cancelled stay does not count.
-    await createReservationRow(owner, { propertyId: flat.id, guestId: guest.id, checkIn: "2027-01-10", checkOut: "2027-02-03" });
-    await createReservationRow(owner, { propertyId: rooms.id, guestId: guest.id, checkIn: "2027-01-20", checkOut: "2027-01-22" });
-    await createReservationRow(owner, { propertyId: rooms.id, guestId: guest.id, checkIn: "2027-02-05", checkOut: "2027-02-07", status: "CANCELLED" });
+    // April: both booked. May: only the flat. The cancelled stay does not count.
+    await createReservationRow(owner, { propertyId: flat.id, guestId: guest.id, checkIn: "2027-04-10", checkOut: "2027-05-03" });
+    await createReservationRow(owner, { propertyId: rooms.id, guestId: guest.id, checkIn: "2027-04-20", checkOut: "2027-04-22" });
+    await createReservationRow(owner, { propertyId: rooms.id, guestId: guest.id, checkIn: "2027-05-05", checkOut: "2027-05-07", status: "CANCELLED" });
   });
   beforeEach(() => {
     sent = [];
@@ -78,13 +78,15 @@ describe("subscriptions", () => {
     delete process.env.ADMIN_EMAILS;
   });
 
-  it("everyone has access until the end of 2026; afterwards only with a subscription", async () => {
+  it("everyone has access until the end of March 2027; afterwards only with a subscription", async () => {
     const org = { id: owner.organizationId, billingExempt: false, subscriptionStatus: null, currentPeriodEnd: null };
+    expect(await hasAccess(org, new Date("2027-03-31T20:59:59.999Z"))).toBe(true);
+    expect(await hasAccess(org, new Date("2027-03-31T21:00:00Z"))).toBe(false);
     expect(await hasAccess(org, BEFORE)).toBe(true);
     expect(await hasAccess(org, AFTER)).toBe(false);
     expect(await hasAccess({ ...org, billingExempt: true }, AFTER)).toBe(true);
     expect(await hasAccess({ ...org, subscriptionStatus: "past_due" }, AFTER)).toBe(true);
-    expect(await hasAccess({ ...org, subscriptionStatus: "canceled", currentPeriodEnd: new Date("2027-01-20") }, AFTER)).toBe(true);
+    expect(await hasAccess({ ...org, subscriptionStatus: "canceled", currentPeriodEnd: new Date("2027-04-20") }, AFTER)).toBe(true);
     await expect(assertAccess(owner.organizationId, AFTER)).rejects.toMatchObject({ code: "PAYMENT_REQUIRED" });
     await expect(assertAccess(owner.organizationId, BEFORE)).resolves.toBeUndefined();
   });
@@ -112,12 +114,12 @@ describe("subscriptions", () => {
 
   it("the billing page shows the next charge from the stays already booked", async () => {
     const s = await billingState(owner, BEFORE);
-    expect(s.nextPeriod).toEqual({ from: "2027-01-01", to: "2027-01-31" });
+    expect(s.nextPeriod).toEqual({ from: "2027-04-01", to: "2027-04-30" });
     expect(s.nextProperties.map((p) => [p.name, p.price])).toEqual([["A flat", 12], ["B rooms", 45]]);
     expect(s.nextTotal).toBe(57);
   });
 
-  it("checkout: one unit per property with stays in the first month, plus the extra rooms; first charge on 1 January", async () => {
+  it("checkout: one unit per property with stays in the first month, plus the extra rooms; first charge on 1 April", async () => {
     const fake = fakeStripe();
     setStripeForTests(fake.client);
     const member = { ...owner, role: "MEMBER" as const };
@@ -130,9 +132,8 @@ describe("subscriptions", () => {
     expect(session.client_reference_id).toBe(owner.organizationId);
     expect(session.success_url).toBe("https://app.test/billing?done=1");
     expect((await db.organization.findUniqueOrThrow({ where: { id: owner.organizationId } })).stripeCustomerId).toBe("cus_1");
-    // Too close to 1 January for a trial: no trial end.
-    await startCheckout(owner, { email: "o@test.local" }, "https://app.test", new Date("2026-12-30T12:00:00+02:00"));
-    expect((fake.calls.sessions[1] as { subscription_data: { trial_end?: number } }).subscription_data.trial_end).toBeUndefined();
+    await expect(startCheckout(owner, { email: "o@test.local" }, "https://app.test", new Date("2027-03-31T12:00:00+03:00"))).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(fake.calls.sessions).toHaveLength(1);
   });
 
   it("webhooks keep the organization's subscription up to date", async () => {
@@ -141,7 +142,7 @@ describe("subscriptions", () => {
     await handleStripeEvent({ type: "customer.subscription.updated", data: { object: { ...fake.sub("sub_1", 2, "trialing"), metadata: { organizationId: owner.organizationId } } } } as never);
     let org = await db.organization.findUniqueOrThrow({ where: { id: owner.organizationId } });
     expect([org.stripeSubscriptionId, org.subscriptionStatus, org.subscriptionQuantity]).toEqual(["sub_1", "trialing", 2]);
-    expect(org.currentPeriodEnd?.toISOString()).toBe("2027-02-01T00:00:00.000Z");
+    expect(org.currentPeriodEnd?.toISOString()).toBe("2027-05-01T00:00:00.000Z");
     await expect(assertAccess(owner.organizationId, AFTER)).resolves.toBeUndefined();
 
     await handleStripeEvent({ type: "customer.subscription.deleted", data: { object: { ...fake.sub("sub_1", 2, "canceled"), items: { data: [] } } } } as never);
@@ -170,20 +171,20 @@ describe("subscriptions", () => {
     const setPeriodEnd = (iso: string) =>
       db.organization.update({ where: { id: owner.organizationId }, data: { stripeSubscriptionId: "sub_1", subscriptionStatus: "active", currentPeriodEnd: new Date(iso) } });
 
-    // Next charge: January (both booked, 12 rooms → 11 extra).
-    await setPeriodEnd("2027-01-01T00:00:00Z");
+    // Next charge: April (both booked, 12 rooms → 11 extra).
+    await setPeriodEnd("2027-04-01T00:00:00Z");
     expect(await syncSubscriptionQuantities(BEFORE)).toEqual({ updated: 1 });
     expect(updates[0].args).toEqual({ items: [{ price: "price_room", quantity: 11 }], proration_behavior: "none" });
     expect(await syncSubscriptionQuantities(BEFORE)).toEqual({ updated: 0 });
 
-    // February: only the flat (the rooms' February stay is cancelled).
-    await setPeriodEnd("2027-02-01T00:00:00Z");
-    await syncSubscriptionQuantities(new Date("2027-01-15T10:00:00Z"));
+    // May: only the flat (the rooms' May stay is cancelled).
+    await setPeriodEnd("2027-05-01T00:00:00Z");
+    await syncSubscriptionQuantities(new Date("2027-04-15T10:00:00Z"));
     expect(updates[1].args.items).toEqual([{ id: "si_1", quantity: 1 }, { id: "si_room", deleted: true }]);
 
-    // March: nothing booked, nothing to pay.
-    await setPeriodEnd("2027-03-01T00:00:00Z");
-    await syncSubscriptionQuantities(new Date("2027-02-15T10:00:00Z"));
+    // June: nothing booked, nothing to pay.
+    await setPeriodEnd("2027-06-01T00:00:00Z");
+    await syncSubscriptionQuantities(new Date("2027-05-15T10:00:00Z"));
     expect(updates[2].args.items).toEqual([{ id: "si_1", quantity: 0 }]);
     expect((await db.organization.findUniqueOrThrow({ where: { id: owner.organizationId } })).subscriptionQuantity).toBe(0);
   });
@@ -191,14 +192,14 @@ describe("subscriptions", () => {
   it("owners without a subscription are told a month before the free period ends, once per reminder", async () => {
     const other = await createTenant("Not paying");
     await createProperty(other);
-    expect((await sendFreePeriodReminders("https://app.test", new Date("2026-11-30T10:00:00Z"))).sent).toBe(0);
-    const first = await sendFreePeriodReminders("https://app.test", new Date("2026-12-01T08:00:00Z"));
+    expect((await sendFreePeriodReminders("https://app.test", new Date("2027-02-28T10:00:00Z"))).sent).toBe(0);
+    const first = await sendFreePeriodReminders("https://app.test", new Date("2027-03-01T08:00:00Z"));
     expect(first.sent).toBeGreaterThanOrEqual(1);
-    expect(sent.some((m) => m.subject.includes("31 Δεκεμβρίου") && m.text.includes("Not paying"))).toBe(true);
+    expect(sent.some((m) => m.subject.includes("31 Μαρτίου") && m.text.includes("Not paying"))).toBe(true);
     // The subscribed organization is not reminded.
     expect(sent.some((m) => m.text.includes("«Paying»"))).toBe(false);
-    expect((await sendFreePeriodReminders("https://app.test", new Date("2026-12-02T08:00:00Z"))).sent).toBe(0);
-    expect((await sendFreePeriodReminders("https://app.test", new Date("2026-12-24T08:00:00Z"))).sent).toBeGreaterThanOrEqual(1);
+    expect((await sendFreePeriodReminders("https://app.test", new Date("2027-03-02T08:00:00Z"))).sent).toBe(0);
+    expect((await sendFreePeriodReminders("https://app.test", new Date("2027-03-24T08:00:00Z"))).sent).toBeGreaterThanOrEqual(1);
   });
 
   it("the data export has everything but the secret links", async () => {

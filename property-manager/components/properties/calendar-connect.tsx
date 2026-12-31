@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { trackCalendar } from "@/lib/client/calendar-events";
+import { useEffect, useRef, useState } from "react";
 import { ClipboardPaste, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/input";
@@ -34,7 +35,25 @@ export function CalendarConnect({ propertyId }: { propertyId: string }) {
   const mismatch = detected && source !== detected;
   const busy = reading || pending;
 
+  const form = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (!form.current || !window.IntersectionObserver) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        trackCalendar("view");
+        observer.disconnect();
+      }
+    });
+    observer.observe(form.current);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (mismatch) trackCalendar("mismatch", source);
+  }, [mismatch, source]);
+
   function changeSource(value: string) {
+    trackCalendar("select", value);
     setSource(value);
     setUrl("");
     setFieldErrors({});
@@ -49,11 +68,13 @@ export function CalendarConnect({ propertyId }: { propertyId: string }) {
     try {
       const value = (await navigator.clipboard.readText()).trim();
       if (!/^(https|webcal):\/\/\S+$/i.test(value)) {
+        trackCalendar("paste_failed", source);
         setNotice("Αντιγράψτε ολόκληρο τον σύνδεσμο εξαγωγής ημερολογίου και δοκιμάστε ξανά.");
         return;
       }
       setUrl(value);
     } catch {
+      trackCalendar("paste_failed", source);
       setNotice("Κάντε επικόλληση στο πεδίο συνδέσμου. Σε κινητό, πατήστε παρατεταμένα το πεδίο.");
     } finally {
       setReading(false);
@@ -61,7 +82,7 @@ export function CalendarConnect({ propertyId }: { propertyId: string }) {
   }
 
   return (
-    <form className="grid min-w-0 gap-3 rounded-xl border border-border p-4" onSubmit={(event) => {
+    <form ref={form} className="grid min-w-0 gap-3 rounded-xl border border-border p-4" onSubmit={(event) => {
       event.preventDefault();
       if (!source || !url.trim() || mismatch || busy) return;
       setNotice("");
@@ -92,7 +113,7 @@ export function CalendarConnect({ propertyId }: { propertyId: string }) {
               <strong>2. Αντιγράψτε τον σύνδεσμο ημερολογίου</strong>
               <p>{guide.path}</p>
               <Button asChild variant="outline" className="justify-self-start">
-                <a href={guide.href} target="_blank" rel="noopener noreferrer">Άνοιγμα {guide.title} <ExternalLink /></a>
+                <a onClick={() => trackCalendar("open", source)} href={guide.href} target="_blank" rel="noopener noreferrer">Άνοιγμα {guide.title} <ExternalLink /></a>
               </Button>
               <p className="text-xs">Αντιγράψτε τον σύνδεσμο εξαγωγής iCal και επιστρέψτε εδώ. Δεν ζητάμε τον κωδικό σας.</p>
             </div>
